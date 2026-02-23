@@ -1,0 +1,91 @@
+version: '3'
+# conventionnel, version du fichier compose
+
+services:
+# endroit ou on définit les conteneurs qui composent l'appliction
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    networks:
+      - poll-tier
+      - back-tier
+    restart: on-failure
+    # comme demandé dans le sujet, redémarre si crash
+
+  poll:
+    build: ./poll
+    ports:
+      - "5000:80"
+    networks:
+      - poll-tier
+    restart: on-failure
+    environment:
+      - REDIS_HOST=redis
+    depends_on:
+      - redis
+      # fait appel au service nommé 'redis'
+
+  worker:
+    build: ./worker
+    networks:
+      - back-tier
+    restart: on-failure
+    environment:
+      - REDIS_HOST=redis
+      - POSTGRES_HOST=db
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    depends_on:
+      - redis
+      - db
+      # fait appel aux services nommés 'redis' et 'db' voir shéma du pdf 
+      
+  db:
+    image: postgres:16
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # persistance des données
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      # initialisation du schéma au premier lancement
+    networks:
+      - result-tier
+      - back-tier
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    restart: on-failure
+
+  result:
+    build: ./result
+    ports:
+      - "5001:80"
+    networks:
+      - result-tier
+    restart: on-failure
+    environment:
+      - POSTGRES_HOST=db
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    depends_on:
+      - db
+
+networks:
+# définition des réseaux pour isoler les communications, du fait qu'il y ait trois networks ça créer automatiquement trois réseaux différents, un pour chaque tier de l'application
+  poll-tier: 
+  #vide mais nécessaire pour créer le réseau
+  result-tier:
+  back-tier:
+  
+volumes:
+# définition du volume nommé pour la base de données
+  db-data:
+
+# source : le manuel docker complet, Robert Frangias
+# dépéendances des services et ordre de lancement depends_on - page 210
+# aide : sites de documentation docker hub, Gemini
